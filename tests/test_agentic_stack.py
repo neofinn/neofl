@@ -1,3 +1,4 @@
+import unittest
 from datetime import datetime, timezone
 
 from python.agentic_stack.contracts import AnalysisRequest, DataSnapshot, Recommendation
@@ -16,40 +17,44 @@ class FixedAnalyst:
         )
 
 
-def test_missing_data_forces_no_trade():
-    request = AnalysisRequest(
-        account_id="test-account",
-        instrument_id="TEST",
-        as_of=datetime.now(timezone.utc),
-    )
-    result = ResearchPipeline(StaticUnavailableProvider(), FixedAnalyst()).run(request)
+class AgenticStackTests(unittest.TestCase):
+    def test_missing_data_forces_no_trade(self):
+        request = AnalysisRequest(
+            account_id="test-account",
+            instrument_id="TEST",
+            as_of=datetime.now(timezone.utc),
+        )
+        result = ResearchPipeline(StaticUnavailableProvider(), FixedAnalyst()).run(request)
 
-    assert result.no_trade
-    assert result.recommendation.decision == "NO_TRADE"
-    assert "DATA_MISSING" in result.recommendation.rejected_reasons
-    assert result.recommendation.executable is False
+        self.assertTrue(result.no_trade)
+        self.assertEqual(result.recommendation.decision, "NO_TRADE")
+        self.assertIn("DATA_MISSING", result.recommendation.rejected_reasons)
+        self.assertFalse(result.recommendation.executable)
+
+    def test_usable_data_reaches_analyst(self):
+        class Provider:
+            name = "test-provider"
+
+            def snapshot(self, request):
+                return DataSnapshot(
+                    instrument_id=request.instrument_id,
+                    as_of=request.as_of,
+                    quality="OK",
+                    values={"price": 100},
+                    sources=("test",),
+                )
+
+        request = AnalysisRequest(
+            account_id="test-account",
+            instrument_id="TEST",
+            as_of=datetime.now(timezone.utc),
+        )
+        result = ResearchPipeline(Provider(), FixedAnalyst()).run(request)
+
+        self.assertEqual(result.recommendation.decision, "HOLD")
+        self.assertEqual(result.data.quality, "OK")
+        self.assertFalse(result.recommendation.executable)
 
 
-def test_usable_data_reaches_analyst():
-    class Provider:
-        name = "test-provider"
-
-        def snapshot(self, request):
-            return DataSnapshot(
-                instrument_id=request.instrument_id,
-                as_of=request.as_of,
-                quality="OK",
-                values={"price": 100},
-                sources=("test",),
-            )
-
-    request = AnalysisRequest(
-        account_id="test-account",
-        instrument_id="TEST",
-        as_of=datetime.now(timezone.utc),
-    )
-    result = ResearchPipeline(Provider(), FixedAnalyst()).run(request)
-
-    assert result.recommendation.decision == "HOLD"
-    assert result.data.quality == "OK"
-    assert result.recommendation.executable is False
+if __name__ == "__main__":
+    unittest.main()
